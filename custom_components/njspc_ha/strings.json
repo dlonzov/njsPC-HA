@@ -2,10 +2,11 @@
   "config": {
     "step": {
       "user": {
-        "description": "Enter the IP address of your nodejs-PoolController instance.",
+        "description": "Enter the address of your nodejs-PoolController instance. A bare IP uses http. Paste an https:// URL, or enable TLS, when the controller is behind HTTPS.",
         "data": {
           "host": "[%key:common::config_flow::data::host%]",
-          "port": "[%key:common::config_flow::data::port%]"
+          "port": "[%key:common::config_flow::data::port%]",
+          "use_ssl": "Use HTTPS"
         }
       },
       "zeroconf_confirm": {
@@ -31,7 +32,8 @@
       "unknown": "[%key:common::config_flow::error::unknown%]"
     },
     "abort": {
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
+      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"
     }
   }
 }

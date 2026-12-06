@@ -13,6 +13,7 @@ from .const import (
     SUPER_CHLOR,
 )
 from .features import CircuitSwitch
+from .util import is_dimmer_circuit, section
 from .chemistry import SuperChlorSwitch
 from .bodies import BodyCircuitSwitch
 from .schedules import ScheduleSwitch
@@ -29,7 +30,10 @@ async def async_setup_entry(
     new_devices = []
     config = coordinator.api.get_config()
 
-    for circuit in config["circuits"]:
+    for circuit in section(config, "circuits"):
+        # Dimmers are created as lights so they are not also switches.
+        if is_dimmer_circuit(circuit):
+            continue
         try:
             # For the body circuits we will be associating them with
             # the body circuit.  However this is a bit of a dance since
@@ -62,7 +66,7 @@ async def async_setup_entry(
                 )
             )
 
-    for circuit in config["circuitGroups"]:
+    for circuit in section(config, "circuitGroups"):
         new_devices.append(
             CircuitSwitch(
                 coordinator=coordinator,
@@ -71,7 +75,7 @@ async def async_setup_entry(
             )
         )
 
-    for feature in config["features"]:
+    for feature in section(config, "features"):
         new_devices.append(
             CircuitSwitch(
                 coordinator=coordinator,
@@ -80,13 +84,13 @@ async def async_setup_entry(
             )
         )
 
-    for chlorinator in config["chlorinators"]:
+    for chlorinator in section(config, "chlorinators"):
         if SUPER_CHLOR in chlorinator:
             new_devices.append(
                 SuperChlorSwitch(coordinator=coordinator, chlorinator=chlorinator)
             )
 
-    for schedule in config["schedules"]:
+    for schedule in section(config, "schedules"):
         equipment_class = PoolEquipmentClass.AUX_CIRCUIT
         _body = None
         match schedule["circuit"]["equipmentType"]:

@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
     SensorDeviceClass,
 )
-from homeassistant.const import UnitOfPower
+from homeassistant.const import UnitOfPower, UnitOfVolumeFlowRate
 
 from .entity import PoolEquipmentEntity, NjsPCHAdata
 
@@ -19,6 +19,7 @@ from homeassistant.components.binary_sensor import (
 )
 
 
+from .util import pump_is_running
 from .const import (
     RPM,
     EVENT_PUMP,
@@ -51,7 +52,6 @@ class PumpProgramSensor(PoolEquipmentEntity, SensorEntity):
             self._command = pump["command"]
         self.get_program()
         self._available = True
-        self._attr_device_class = f"{self.equipment_name}_{self.equipment_class}_program"
 
     def get_program(self) -> None:
         """Get the program value from data"""
@@ -132,8 +132,8 @@ class PumpSpeedSensor(PoolEquipmentEntity, SensorEntity):
         if "minSpeed" in pump:
             self._state_attributes["min_speed"] = pump["minSpeed"]
         if "maxSpeed" in pump:
-            self._state_attributes["max_speed"] = (pump["maxSpeed"],)
-        self._attr_device_class = f"{self.equipment_name}_{self.equipment_class}_speed"
+            # Scalar. A 1-tuple here surfaced in the state as "(3450,)".
+            self._state_attributes["max_speed"] = pump["maxSpeed"]
 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -210,9 +210,7 @@ class PumpPowerSensor(PoolEquipmentEntity, SensorEntity):
         if WATTS in pump:
             self._value = pump[WATTS]
         self._available = True
-        # Below makes sure we have a name that makes sense for the entity.
         self._attr_has_entity_name = True
-        self._attr_device_class = f"{self.equipment_name}_{self.equipment_class}_power"
 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -286,9 +284,11 @@ class PumpFlowSensor(PoolEquipmentEntity, SensorEntity):
             self._state_attributes["min_flow"] = pump[MIN_FLOW]
         if MAX_FLOW in pump:
             self._state_attributes["max_flow"] = pump[MAX_FLOW]
-            # Below makes sure we have a name that makes sense for the entity.
+        self._flow_units = "gpm"
+        units = pump.get("flowUnits") or pump.get("units") or {}
+        if isinstance(units, dict) and units.get("name"):
+            self._flow_units = str(units["name"]).lower()
         self._attr_has_entity_name = True
-        self._attr_device_class = f"{self.equipment_name}_{self.equipment_class}_flow"
 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -334,9 +334,14 @@ class PumpFlowSensor(PoolEquipmentEntity, SensorEntity):
 
     @property
     def native_unit_of_measurement(self) -> str:
-        """Unit of measurement of the sensor"""
-        # This can be LPM or GPM we will need to deal with this
-        return "gpm"
+        """Unit of measurement of the sensor.
+
+        Home Assistant's volume-flow units are gal/min and L/min. The old
+        "gpm" string was not a recognized unit.
+        """
+        if self._flow_units in {"lpm", "l/min", "l"}:
+            return UnitOfVolumeFlowRate.LITERS_PER_MINUTE
+        return UnitOfVolumeFlowRate.GALLONS_PER_MINUTE
 
     @property
     def icon(self) -> str:
@@ -358,16 +363,41 @@ class PumpOnSensor(PoolEquipmentEntity, BinarySensorEntity):
             equipment_class=PoolEquipmentClass.PUMP,
             data=pump,
         )
-        self._value = None
-        if "relay" in pump:
-            self._value = pump["relay"] > 0
-        elif "command" in pump:
-            self._value = pump["command"] == 10
-        else:
-            self._value = False
+        self._value = False
+        self._rpm = None
+        self._watts = None
+        self._flow = None
+        self._relay = None
+        self._apply_running_fields(pump)
         self._available = True
         self._attr_has_entity_name = True
-        self._attr_device_class = f"{self.equipment_name}_{self.equipment_class}_ison"
+
+    def _apply_running_fields(self, payload: dict[str, Any]) -> None:
+        """Merge one pump payload and recompute running state.
+
+        A socket event often carries only the field that changed. Dropping
+        to off because rpm was omitted made IntelliFlo pumps flicker.
+        """
+        if "relay" in payload:
+            self._relay = payload["relay"]
+        if RPM in payload:
+            self._rpm = payload[RPM]
+        if WATTS in payload:
+            self._watts = payload[WATTS]
+        if FLOW in payload:
+            self._flow = payload[FLOW]
+        snapshot: dict[str, Any] = {}
+        if self._relay is not None:
+            snapshot["relay"] = self._relay
+        if self._rpm is not None:
+            snapshot[RPM] = self._rpm
+        if self._watts is not None:
+            snapshot[WATTS] = self._watts
+        if self._flow is not None:
+            snapshot[FLOW] = self._flow
+        running = pump_is_running(snapshot)
+        if running is not None:
+            self._value = running
 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -375,12 +405,7 @@ class PumpOnSensor(PoolEquipmentEntity, BinarySensorEntity):
             self.coordinator.data["event"] == EVENT_PUMP
             and self.coordinator.data["id"] == self.equipment_id
         ):
-            if "relay" in self.coordinator.data:
-                self._value = self.coordinator.data["relay"] > 0
-            elif "command" in self.coordinator.data:
-                self._value = self.coordinator.data["command"] == 10
-            else:
-                self._value = False
+            self._apply_running_fields(self.coordinator.data)
             self._available = True
             self.async_write_ha_state()
         elif self.coordinator.data["event"] == EVENT_AVAILABILITY:

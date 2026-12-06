@@ -4,7 +4,7 @@ set_service_mode:
   fields:
     setting:
       name: Timeout
-      description: The timout in minutes. 0 for indefinitely
+      description: The timeout in minutes. 0 for indefinitely
       required: false
       example: "0"
       selector:

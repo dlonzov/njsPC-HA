@@ -139,12 +139,15 @@ class PoolEquipmentEntity(CoordinatorEntity[NjsPCHAdata], Entity):
     def device_info(self) -> DeviceInfo | None:
         """Device info"""
         return DeviceInfo(
-            # Below assigns the entity to the overall device
+            # Identifiers omit the panel model string. A firmware rename of
+            # that string used to create a second device and leave the old
+            # one empty. controller_id is the config-entry host/port key, so
+            # existing entity unique ids are unchanged.
             identifiers={
                 (
                     DOMAIN,
-                    self.coordinator.model,
-                    self.equipment_class,
+                    self.coordinator.controller_id,
+                    str(self.equipment_class),
                     self.equipment_id,
                 ),
             },

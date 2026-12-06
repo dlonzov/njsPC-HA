@@ -15,6 +15,7 @@ from .features import VirtualCircuit
 from .const import (
     DOMAIN,
 )
+from .util import section
 
 
 async def async_setup_entry(
@@ -30,10 +31,10 @@ async def async_setup_entry(
 
     new_devices.append(FreezeProtectionSensor(coordinator, config))
     # Add in a binary sensor for all pumps.
-    for pump in config["pumps"]:
+    for pump in section(config, "pumps"):
         new_devices.append(PumpOnSensor(coordinator=coordinator, pump=pump))
 
-    for pool_filter in config["filters"]:
+    for pool_filter in section(config, "filters"):
         new_devices.append(
             FilterOnSensor(coordinator=coordinator, pool_filter=pool_filter)
         )
@@ -46,14 +47,15 @@ async def async_setup_entry(
                     )
                 )
 
-    if "bodies" in config["temps"]:  # We can have Nobody Nixie systems (equipment only)
-        for body in list(config["temps"]["bodies"]):
+    temps = config.get("temps") or {}
+    if "bodies" in temps:  # We can have Nobody Nixie systems (equipment only)
+        for body in list(temps["bodies"]):
             if "isCovered" in body:
                 new_devices.append(
                     BodyCoveredSensor(coordinator=coordinator, body=body)
                 )
 
-    for chem_controller in config["chemControllers"]:
+    for chem_controller in section(config, "chemControllers"):
         if (
             "name" in chem_controller
             and "type" in chem_controller

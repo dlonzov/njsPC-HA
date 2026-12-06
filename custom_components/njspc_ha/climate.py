@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 
 from .bodies import BodyHeater
 from .const import DESC, DOMAIN
+from .util import section
 
 
 async def async_setup_entry(
@@ -17,14 +18,16 @@ async def async_setup_entry(
     """Add climates for passed config_entry in HA."""
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
 
-    config = coordinator.api.get_config()
-    if len(config["heaters"]) == 0:
+    config = coordinator.api.get_config() or {}
+    if len(section(config, "heaters")) == 0:
         # no heaters are available
         return
 
     new_devices = []
-    _units = config["temps"]["units"]["val"]
-    for body in config["temps"]["bodies"]:
+    # Pass the whole units object. val 0 is Fahrenheit; some payloads only have a name.
+    temps = config.get("temps") or {}
+    _units = temps.get("units", {})
+    for body in temps.get("bodies") or []:
         # Only include body heaters that are selected into the body. These are from
         # the heater definition where the body selection is included.
         if "heaterOptions" in body:
@@ -36,7 +39,9 @@ async def async_setup_entry(
         if "hasCoolSetpoint" in body["heaterOptions"]:
             _has_cooling = body["heaterOptions"]["hasCoolSetpoint"]
         _heatmodes = {}
-        for mode in await coordinator.api.get_heatmodes(identifier=body["id"]):
+        # A non-200 from config/body/{id}/heatModes used to raise TypeError
+        # and skip every heater. An empty mode list still creates the entity.
+        for mode in await coordinator.api.get_heatmodes(identifier=body["id"]) or []:
             _heatmodes[mode["val"]] = mode[DESC]
         # Below is not needed the heater options will tell us if the cooling setpoint
         # should be available and we should not have to round trip.

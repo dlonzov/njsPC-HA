@@ -21,24 +21,22 @@ from .chemistry import (
     SaltRequiredSensor,
     SaltTargetSensor,
     CurrentOutputSensor,
+    SuperChlorRemainingSensor,
     TargetOutputSensor,
     SaturationIndexSensor,
 )
 from .pumps import PumpPowerSensor, PumpFlowSensor, PumpSpeedSensor, PumpProgramSensor
 from .controller import PanelModeSensor, TempProbeSensor
 from .bodies import BodyTempSensor, FilterPressureSensor, FilterCleanSensor, BodyCoveredSensor
+from .util import chlorinator_is_present, section
 from .const import (
     PoolEquipmentClass,
     PoolEquipmentModel,
-    CURRENT_OUTPUT,
     DESC,
     DOMAIN,
     EVENT_AVAILABILITY,
     EVENT_CHLORINATOR,
     EVENT_PUMP,
-    SALT_LEVEL,
-    SALT_REQUIRED,
-    SALT_TARGET,
     STATUS,
     TARGET_OUTPUT,
 )
@@ -83,7 +81,7 @@ async def async_setup_entry(
                         BodyTempSensor(coordinator=coordinator, units=units, body=body)
                     )
 
-    for pump in config["pumps"]:
+    for pump in section(config, "pumps"):
         # Pump sensors vary by type. This may need a re-visit for pump types that use a
         # number for their speed or High/Low.  Such are the dual speed, superflo, and relay pumps
         if "type" in pump:
@@ -107,38 +105,39 @@ async def async_setup_entry(
                         event=EVENT_PUMP,
                     )
                 )
-    for chlorinator in config["chlorinators"]:
-        if SALT_LEVEL in chlorinator:
-            new_devices.append(
-                SaltSensor(coordinator=coordinator, chlorinator=chlorinator)
+    for chlorinator in section(config, "chlorinators"):
+        # Create the cell sensors even when the first state/all snapshot omits
+        # saltLevel, currentOutput, or status. Aquarite and IntelliChlor cells
+        # often publish those fields on a later chlorinator push. Placeholder
+        # chlorinators with type "none" are skipped.
+        if not chlorinator_is_present(chlorinator):
+            continue
+        new_devices.append(SaltSensor(coordinator=coordinator, chlorinator=chlorinator))
+        new_devices.append(
+            CurrentOutputSensor(coordinator=coordinator, chlorinator=chlorinator)
+        )
+        new_devices.append(
+            TargetOutputSensor(coordinator=coordinator, chlorinator=chlorinator)
+        )
+        new_devices.append(
+            SaltRequiredSensor(coordinator=coordinator, chlorinator=chlorinator)
+        )
+        new_devices.append(
+            SaltTargetSensor(coordinator=coordinator, chlorinator=chlorinator)
+        )
+        new_devices.append(
+            SuperChlorRemainingSensor(coordinator=coordinator, chlorinator=chlorinator)
+        )
+        new_devices.append(
+            EquipmentStatusSensor(
+                coordinator=coordinator,
+                equipment_class=PoolEquipmentClass.CHLORINATOR,
+                equipment_model=PoolEquipmentModel.CHLORINATOR,
+                equipment=chlorinator,
+                event=EVENT_CHLORINATOR,
             )
-        if CURRENT_OUTPUT in chlorinator:
-            new_devices.append(
-                CurrentOutputSensor(coordinator=coordinator, chlorinator=chlorinator)
-            )
-        if TARGET_OUTPUT in chlorinator:
-            new_devices.append(
-                TargetOutputSensor(coordinator=coordinator, chlorinator=chlorinator)
-            )
-        if SALT_REQUIRED in chlorinator:
-            new_devices.append(
-                SaltRequiredSensor(coordinator=coordinator, chlorinator=chlorinator)
-            )
-        if SALT_TARGET in chlorinator:
-            new_devices.append(
-                SaltTargetSensor(coordinator=coordinator, chlorinator=chlorinator)
-            )
-        if STATUS in chlorinator:
-            new_devices.append(
-                EquipmentStatusSensor(
-                    coordinator=coordinator,
-                    equipment_class=PoolEquipmentClass.CHLORINATOR,
-                    equipment_model=PoolEquipmentModel.CHLORINATOR,
-                    equipment=chlorinator,
-                    event=EVENT_CHLORINATOR,
-                )
-            )
-    for chem_controller in config["chemControllers"]:
+        )
+    for chem_controller in section(config, "chemControllers"):
         if (
             "name" in chem_controller
             and "type" in chem_controller
@@ -230,7 +229,7 @@ async def async_setup_entry(
                     index_name="csi",
                 )
             )
-    for pool_filter in config["filters"]:
+    for pool_filter in section(config, "filters"):
         new_devices.append(
             FilterPressureSensor(coordinator=coordinator, pool_filter=pool_filter)
         )
@@ -259,12 +258,12 @@ class EquipmentStatusSensor(PoolEquipmentEntity, SensorEntity):
             equipment_class=equipment_class,
             data=equipment,
         )
+        self._value = None
         if STATUS in equipment and DESC in equipment[STATUS]:
             self._value = equipment[STATUS][DESC]
         self._event = event
         self._available = True
         # Below makes sure we have a name that makes sense for the entity.
-        self._attr_device_class = f"{self.equipment_name}_status"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def _handle_coordinator_update(self) -> None:

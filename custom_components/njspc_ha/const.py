@@ -15,7 +15,11 @@ API_FEATURE_SETSTATE = "state/feature/setState"
 API_CHLORINATOR_POOL_SETPOINT = "state/chlorinator/poolSetpoint"
 API_CHLORINATOR_SPA_SETPOINT = "state/chlorinator/spaSetpoint"
 API_SUPERCHLOR = "state/chlorinator/superChlorinate"
+# State route reads body.hours. config/chlorinator is not this parser.
+API_SUPERCHLOR_HOURS = "state/chlorinator/superChlorHours"
 API_CIRCUIT_SETTHEME = "state/circuit/setTheme"
+# njsPC v10: PUT {id, level} where level is 0-100.
+API_CIRCUIT_SET_DIMMER_LEVEL = "state/circuit/setDimmerLevel"
 API_CONFIG_BODY = "config/body"
 API_HEATMODES = "heatModes"
 API_CONFIG_CIRCUIT = "config/circuit"
@@ -66,6 +70,9 @@ CURRENT_OUTPUT = "currentOutput"
 TARGET_OUTPUT = "targetOutput"
 SUPER_CHLOR = "superChlor"
 SUPER_CHLOR_HOURS = "superChlorHours"
+# Countdown reported by njsPC, in seconds.
+SUPER_CHLOR_REMAINING = "superChlorRemaining"
+USE_SSL = "use_ssl"
 MIN_FLOW = "minFlow"
 MAX_FLOW = "maxFlow"
 

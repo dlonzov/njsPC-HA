@@ -54,7 +54,10 @@ class ScheduleSwitch(PoolEquipmentEntity, SwitchEntity):
         self._value = False
         self._clock_mode = clockMode
 
-        self._attr_has_entity_name = False
+        # Device is the circuit or body. The entity name is only "Schedule"
+        # so the friendly name is "<device> Schedule" instead of repeating
+        # the circuit name that used to be baked into the entity name.
+        self._attr_has_entity_name = True
         self.schedule_id = schedule["id"]
         self.schedule_name = schedule["circuit"]["name"]
         if "disabled" in schedule:
@@ -177,7 +180,7 @@ class ScheduleSwitch(PoolEquipmentEntity, SwitchEntity):
 
     @property
     def name(self) -> str:
-        return f"{self.schedule_name} Schedule"
+        return "Schedule"
 
     @property
     def unique_id(self) -> str:

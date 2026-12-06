@@ -5,6 +5,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, POOL_SETPOINT, SPA_SETPOINT, SUPER_CHLOR_HOURS
+from .util import section
 from .chemistry import (
     ChlorinatorSetpoint,
     SuperChlorHours,
@@ -23,7 +24,7 @@ async def async_setup_entry(
 
     config = coordinator.api.get_config()
     new_devices = []
-    for chlorinator in config["chlorinators"]:
+    for chlorinator in section(config, "chlorinators"):
         try:
             if chlorinator["body"]["val"] == 0 or chlorinator["body"]["val"] == 32:
                 # pool setpoint
@@ -48,7 +49,7 @@ async def async_setup_entry(
             new_devices.append(
                 SuperChlorHours(coordinator=coordinator, chlorinator=chlorinator)
             )
-    for chem_controller in config["chemControllers"]:
+    for chem_controller in section(config, "chemControllers"):
         try:
             if "ph" in chem_controller and chem_controller["ph"]["enabled"] is True:
                 new_devices.append(

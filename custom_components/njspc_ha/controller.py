@@ -262,7 +262,6 @@ class EquipmentStatusSensor(PoolEquipmentEntity, SensorEntity):
             self._value = equipment[STATUS][DESC]
         self._event = event
         self._available = True
-        self._attr_device_class = f"{self.equipment_name}_status"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def _handle_coordinator_update(self) -> None:

@@ -2,9 +2,9 @@
   "domain": "njspc_ha",
   "name": "njsPC-HA",
   "config_flow": true,
-  "documentation": "https://github.com/Crewski/njsPC-HA",
-  "issue_tracker": "https://github.com/Crewski/njsPC-HA/issues",
-  "requirements": ["python-socketio[asyncio_client]"],
+  "documentation": "https://github.com/dlonzov/njsPC-HA",
+  "issue_tracker": "https://github.com/dlonzov/njsPC-HA/issues",
+  "requirements": ["python-socketio[asyncio_client]==5.13.0"],
   "ssdp": [
     {
       "deviceType": "urn:schemas-tagyoureit-org:device:PoolController:1"
@@ -17,8 +17,8 @@
   ],
   "homekit": {},
   "dependencies": [],
-  "codeowners": ["@Crewski"],
+  "codeowners": ["@dlonzov", "@Crewski"],
   "iot_class": "local_push",
-  "version": "0.4.3",
-  "homeassistant": "2022.7.0"
+  "version": "0.5.0",
+  "homeassistant": "2026.11.0"
 }
