@@ -27,6 +27,7 @@ PLATFORMS: list[Platform] = [
     Platform.BUTTON,
     Platform.BINARY_SENSOR,
 ]
+from .util import base_url
 from .const import (
     API_CONFIG_BODY,
     API_CONFIG_CIRCUIT,
@@ -359,7 +360,8 @@ class NjsPCHAapi:
     def __init__(self, hass: HomeAssistant, data) -> None:
         self.hass = hass
         self.data = data
-        self._base_url = f"http://{data[CONF_HOST]}:{data[CONF_PORT]}"
+        # Scheme comes from the config entry. Older entries omit use_ssl and stay on http.
+        self._base_url = base_url(data)
         self.config = None
         self._session = None
         self.model = "Unknown"
@@ -468,8 +470,12 @@ class NjsPCHAapi:
                 return _has_cooling
 
     def get_controller_id(self) -> str:
-        """Gets the unique id of the njsPC controller"""
-        # Maybe we rethink this and pass a uuid from njsPC. It already exists in the data.
+        """Return the stable id for this config entry.
+
+        This is the host and port with dots removed. njsPC also publishes an
+        equipment uuid, but entity unique ids already use this value. Changing
+        the scheme would register a second copy of every entity.
+        """
         return f'{self.data[CONF_HOST].replace(".", "")}{self.data[CONF_PORT]}'
 
     def get_unique_id(self, name) -> str:

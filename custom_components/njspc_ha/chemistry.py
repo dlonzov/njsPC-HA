@@ -6,9 +6,10 @@ from collections.abc import Mapping
 
 
 from homeassistant.const import (
-    UnitOfVolume,
-    UnitOfMass,
     PERCENTAGE,
+    UnitOfMass,
+    UnitOfTime,
+    UnitOfVolume,
 )
 
 from .entity import PoolEquipmentEntity
@@ -16,6 +17,7 @@ from .__init__ import NjsPCHAdata
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.sensor import (
+    SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
@@ -40,11 +42,13 @@ from .const import (
     API_CHLORINATOR_SPA_SETPOINT,
     API_CHEM_CONTROLLER_SETPOINT,
     API_SUPERCHLOR,
+    API_SUPERCHLOR_HOURS,
     POOL_SETPOINT,
     SUPER_CHLOR_HOURS,
-    API_CONFIG_CHLORINATOR,
+    SUPER_CHLOR_REMAINING,
     SUPER_CHLOR
 )
+from .util import entity_unique_id
 
 class FlowDetectedSensor(PoolEquipmentEntity, BinarySensorEntity):
     """The current freeze protection status for the control panel"""
@@ -453,15 +457,15 @@ class ChemistryDemandSensor(PoolEquipmentEntity, SensorEntity):
             and self.chem_type in self.coordinator.data
         ):
             chemical = self.coordinator.data[self.chem_type]
+            # A chlorinator or chem push can omit demand. Keep the last
+            # reading instead of forcing the sensor to 0 / unavailable.
             if "demand" in chemical:
                 self._value = chemical["demand"]
+                self._available = True
                 if "dailyVolumeDosed" in chemical:
                     self._state_attributes["dosed_last_24hrs"] = chemical[
                         "dailyVolumeDosed"
                     ]
-            else:
-                self._available = False
-                self._value = None
             self.async_write_ha_state()
         elif self.coordinator.data["event"] == EVENT_AVAILABILITY:
             self._available = self.coordinator.data["available"]
@@ -784,6 +788,79 @@ class ChemistrySensor(PoolEquipmentEntity, SensorEntity):
         """Return the state attributes."""
         return self._state_attributes
 
+class SuperChlorRemainingSensor(PoolEquipmentEntity, SensorEntity):
+    """Seconds left on a salt-cell super-chlorinate cycle.
+
+    njsPC publishes ``superChlorRemaining`` as a countdown in seconds. The
+    sensor is created for every real chlorinator so the value can arrive on
+    a later push when the first snapshot omits it.
+    """
+
+    def __init__(self, coordinator: NjsPCHAdata, chlorinator: Any) -> None:
+        """Initialize the sensor."""
+        super().__init__(
+            coordinator=coordinator,
+            equipment_class=PoolEquipmentClass.CHLORINATOR,
+            data=chlorinator,
+        )
+        self._value = chlorinator.get(SUPER_CHLOR_REMAINING)
+        self._available = True
+
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator."""
+        if (
+            self.coordinator.data["event"] == EVENT_CHLORINATOR
+            and self.coordinator.data["id"] == self.equipment_id
+        ):
+            if SUPER_CHLOR_REMAINING in self.coordinator.data:
+                self._value = self.coordinator.data[SUPER_CHLOR_REMAINING]
+            self.async_write_ha_state()
+        elif self.coordinator.data["event"] == EVENT_AVAILABILITY:
+            self._available = self.coordinator.data["available"]
+            self.async_write_ha_state()
+
+    @property
+    def should_poll(self) -> bool:
+        return False
+
+    @property
+    def available(self) -> bool:
+        return self._available
+
+    @property
+    def name(self) -> str:
+        return "Super Chlor Remaining"
+
+    @property
+    def unique_id(self) -> str:
+        return entity_unique_id(
+            self.coordinator.controller_id,
+            self.equipment_class,
+            self.equipment_id,
+            "superchlor_remaining",
+        )
+
+    @property
+    def state_class(self) -> SensorStateClass:
+        return SensorStateClass.MEASUREMENT
+
+    @property
+    def device_class(self) -> SensorDeviceClass:
+        return SensorDeviceClass.DURATION
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return UnitOfTime.SECONDS
+
+    @property
+    def native_value(self) -> int | float | None:
+        return self._value
+
+    @property
+    def icon(self) -> str:
+        return "mdi:timer-sand"
+
+
 class SaltSensor(PoolEquipmentEntity, SensorEntity):
     """SWG Salt Sensor for njsPC-HA"""
 
@@ -791,8 +868,11 @@ class SaltSensor(PoolEquipmentEntity, SensorEntity):
         """Initialize the sensor."""
         super().__init__(coordinator=coordinator, equipment_class=PoolEquipmentClass.CHLORINATOR, data=chlorinator)
         self._value = None
+        # Some cells report "salt" until a later push uses saltLevel.
         if SALT_LEVEL in chlorinator:
             self._value = chlorinator[SALT_LEVEL]
+        elif "salt" in chlorinator:
+            self._value = chlorinator["salt"]
         self._available = True
         self.salt_target = None
         self.salt_required = None
@@ -811,6 +891,8 @@ class SaltSensor(PoolEquipmentEntity, SensorEntity):
             
             if SALT_LEVEL in self.coordinator.data:
                 self._value = self.coordinator.data[SALT_LEVEL]
+            elif "salt" in self.coordinator.data:
+                self._value = self.coordinator.data["salt"]
             if SALT_TARGET in self.coordinator.data:
                 self.salt_target = self.coordinator.data[SALT_TARGET]
             if SALT_REQUIRED in self.coordinator.data:
@@ -1230,8 +1312,14 @@ class SuperChlorHours(PoolEquipmentEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
         new_value = int(value)
-        data = {"id": self.equipment_id, "superChlorHours": new_value}
-        await self.coordinator.api.command(url=API_CONFIG_CHLORINATOR, data=data)
+        # state/chlorinator/superChlorHours parses body.hours. superChlorHours
+        # is included for any handler that forwards the body unchanged.
+        data = {
+            "id": self.equipment_id,
+            "hours": new_value,
+            "superChlorHours": new_value,
+        }
+        await self.coordinator.api.command(url=API_SUPERCHLOR_HOURS, data=data)
 
     @property
     def mode(self) -> NumberMode:

@@ -32,6 +32,7 @@ from homeassistant.components.binary_sensor import (
 
 from .entity import PoolEquipmentEntity
 from .__init__ import NjsPCHAdata
+from .util import temperature_unit
 from .const import (
     PoolEquipmentClass,
     EVENT_TEMPS,
@@ -357,7 +358,10 @@ class BodyCircuitSwitch(PoolEquipmentEntity, SwitchEntity):
         self._command = None
         self._available = True
         self._value = False
-        self._attr_has_entity_name = False
+        # The device name is the body name. A duplicate entity name makes
+        # Home Assistant warn and fold the name. None uses the device name.
+        self._attr_has_entity_name = True
+        self._attr_name = None
         self.circuit_id = circuit["id"]
         self.circuit_name = circuit["name"]
         if "isOn" in circuit:
@@ -397,10 +401,6 @@ class BodyCircuitSwitch(PoolEquipmentEntity, SwitchEntity):
     @property
     def available(self) -> bool:
         return self._available
-
-    @property
-    def name(self) -> str:
-        return self.circuit_name
 
     @property
     def unique_id(self) -> str:
@@ -451,7 +451,8 @@ class BodyHeater(PoolEquipmentEntity, ClimateEntity):
             coordinator=coordinator, equipment_class=PoolEquipmentClass.BODY, data=body
         )
         self._heatmodes = heatmodes
-        self._units = units
+        # Device unit. Home Assistant converts this to the user's unit system.
+        self._native_unit = temperature_unit(units)
         self._available = True
         self._has_cooling = has_cooling
         self.heat_setpoint = None
@@ -516,39 +517,34 @@ class BodyHeater(PoolEquipmentEntity, ClimateEntity):
         """Set unique id"""
         return f"{self.coordinator.controller_id}_{self.equipment_class}_{self.equipment_id}_heater"
 
-    @property
-    def temperature_unit(self) -> str:
-        """Set temperature units"""
-        return (
-            UnitOfTemperature.FAHRENHEIT
-            if self._units == 0
-            else UnitOfTemperature.CELSIUS
-        )
+    def _uses_fahrenheit(self) -> bool:
+        """Return whether the device reports Fahrenheit."""
+        return self._native_unit == UnitOfTemperature.FAHRENHEIT
 
-    @property
-    def target_temperature(self) -> float | None:
-        """Set target temp if cooling isn't enabled"""
+    def _read_native_temperature_unit(self) -> str:
+        """Unit the pool controller reports temperatures in."""
+        return self._native_unit
+
+    def _read_native_target_temperature(self) -> float | None:
+        """Heat setpoint when the body has a single target."""
         return self.heat_setpoint if self._has_cooling is False else None
 
-    @property
-    def target_temperature_high(self) -> float | None:
-        """Set cooling temp if cooling is enabled"""
+    def _read_native_target_temperature_high(self) -> float | None:
+        """Cool setpoint when the body supports a heat/cool range."""
         return self.cool_setpoint if self._has_cooling is True else None
 
-    @property
-    def target_temperature_low(self) -> float | None:
-        """Set heating temp if cooling is enabled"""
+    def _read_native_target_temperature_low(self) -> float | None:
+        """Heat setpoint when the body supports a heat/cool range."""
         return self.heat_setpoint if self._has_cooling is True else None
 
-    @property
-    def current_temperature(self) -> float | None:
-        """Get current temp"""
+    def _read_native_current_temperature(self) -> float | None:
+        """Measured water temperature."""
         return self.body_temperature
 
     @property
     def min_temp(self) -> float:
         """Set min temp specific to body type"""
-        return 40 if self._units == 0 else 21
+        return 40 if self._uses_fahrenheit() else 21
         # try:
         #     if self._body["type"]["val"] == 0:
         #         # pool setpoint
@@ -563,7 +559,7 @@ class BodyHeater(PoolEquipmentEntity, ClimateEntity):
     @property
     def max_temp(self) -> float:
         """Set max temp specific to body type"""
-        return 104 if self._units == 0 else 40
+        return 104 if self._uses_fahrenheit() else 40
         # try:
         #     if self._body["type"]["val"] == 0:
         #         # pool setpoint
@@ -594,6 +590,8 @@ class BodyHeater(PoolEquipmentEntity, ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode:
+        if not isinstance(self.heat_mode, dict):
+            return HVACMode.OFF
         if len(self._heatmodes) <= 2:
             # if heatMode is 0/1 it is off, anything else is heat
             _on: HVACMode = (
@@ -658,12 +656,19 @@ class BodyHeater(PoolEquipmentEntity, ClimateEntity):
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         data = {"id": self.equipment_id}
+        # njsPC accepts heatSetpoint and, when that key is absent, setPoint.
+        # Sending both keeps older and current state/body/setPoint parsers happy.
+        # coolSetpoint is applied by the same route when cooling is enabled.
         if "target_temp_low" in kwargs:
-            data["heatSetpoint"] = kwargs.get("target_temp_low")
+            heat = kwargs.get("target_temp_low")
+            data["heatSetpoint"] = heat
+            data["setPoint"] = heat
         if "target_temp_high" in kwargs:
             data["coolSetpoint"] = kwargs.get("target_temp_high")
         if ATTR_TEMPERATURE in kwargs:
-            data["heatSetpoint"] = kwargs.get(ATTR_TEMPERATURE)
+            heat = kwargs.get(ATTR_TEMPERATURE)
+            data["heatSetpoint"] = heat
+            data["setPoint"] = heat
         # data = {"id": self._body["id"], "heatSetpoint": kwargs.get(ATTR_TEMPERATURE)}
         await self.coordinator.api.command(url=API_TEMPERATURE_SETPOINT, data=data)
 
@@ -703,6 +708,39 @@ class BodyHeater(PoolEquipmentEntity, ClimateEntity):
             return
         data = {"id": self.equipment_id, "mode": njspc_value}
         await self.coordinator.api.command(url=API_SET_HEATMODE, data=data)
+
+
+def _install_climate_temperature_api(cls: type) -> None:
+    """Publish temperatures under the names this Home Assistant core reads.
+
+    Core 2026.11 renamed climate temperature properties to ``native_*``.
+    The old names are deprecated descriptors and stop working in 2027.11
+    (upstream issue: BodyHeater provides temperature_unit). Defining the old
+    name on the subclass is what that warning reports, so on 2026.11+ only
+    the native properties are installed.
+
+    Water heater entities received the same rename. The pool body stays a
+    climate entity: heat modes such as solar preferred and heat pump are
+    presets, which a water heater operation list does not represent.
+
+    The 2025.1 test harness still reads the old names, so those properties
+    are installed when ``native_temperature_unit`` is absent.
+    """
+    legacy = {
+        "native_temperature_unit": "temperature_unit",
+        "native_current_temperature": "current_temperature",
+        "native_target_temperature": "target_temperature",
+        "native_target_temperature_high": "target_temperature_high",
+        "native_target_temperature_low": "target_temperature_low",
+    }
+    modern = hasattr(ClimateEntity, "native_temperature_unit")
+    for native_name, legacy_name in legacy.items():
+        getter = getattr(cls, f"_read_{native_name}")
+        prop = property(getter)
+        setattr(cls, native_name if modern else legacy_name, prop)
+
+
+_install_climate_temperature_api(BodyHeater)
 
 
 class BodyCoveredSensor(PoolEquipmentEntity, BinarySensorEntity):

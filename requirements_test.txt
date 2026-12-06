@@ -1,0 +1,10 @@
+# pytest-homeassistant-custom-component 0.13.x pins Home Assistant 2025.1.4.
+# That is the newest core published to PyPI. Home Assistant 2026.11 is what
+# this integration targets; climate properties adapt to whichever core is
+# installed. See README.
+pytest-homeassistant-custom-component==0.13.205
+# Runtime dependency of the integration. The test runner does not install it.
+python-socketio[asyncio_client]==5.13.0
+# Required to import discovery types on the 2025.1 test harness.
+zeroconf==0.147.0
+async-upnp-client==0.49.1

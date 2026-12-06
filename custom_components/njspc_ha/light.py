@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.light import (
+    ATTR_BRIGHTNESS,
     ATTR_EFFECT,
     ColorMode,
     LightEntity,
@@ -16,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     API_CIRCUIT_SETSTATE,
+    API_CIRCUIT_SET_DIMMER_LEVEL,
     API_CIRCUIT_SETTHEME,
     API_LIGHTGROUP_SETSTATE,
     DESC,
@@ -26,6 +28,7 @@ from .const import (
     PoolEquipmentClass,
 )
 from .entity import PoolEquipmentEntity
+from .util import brightness_to_level, is_dimmer_circuit, level_to_brightness, section
 
 
 async def async_setup_entry(
@@ -38,26 +41,29 @@ async def async_setup_entry(
 
     config = coordinator.api.get_config()
     new_devices = []
-    for circuit in config["circuits"]:
-        try:
-            if circuit["type"]["isLight"]:
-                _lightthemes = {}
-                for theme in await coordinator.api.get_lightthemes(circuit["id"]):
-                    _lightthemes[theme["val"]] = theme[DESC]
-                new_devices.append(
-                    CircuitLight(
-                        coordinator=coordinator,
-                        equipment_class=PoolEquipmentClass.LIGHT,
-                        circuit=circuit,
-                        lightthemes=_lightthemes,
-                    )
-                )
-        except KeyError:
-            pass
-    for group in config["lightGroups"]:
+    for circuit in section(config, "circuits"):
+        type_info = circuit.get("type") or {}
+        # Dimmers are lights even when isLight is false (IntelliCenter type 8).
+        if not type_info.get("isLight") and not is_dimmer_circuit(circuit):
+            continue
         _lightthemes = {}
-        for theme in await coordinator.api.get_lightthemes(group["id"]):
-            _lightthemes[theme["val"]] = theme[DESC]
+        themes = await coordinator.api.get_lightthemes(circuit["id"]) or []
+        for theme in themes:
+            if "val" in theme and DESC in theme:
+                _lightthemes[theme["val"]] = theme[DESC]
+        new_devices.append(
+            CircuitLight(
+                coordinator=coordinator,
+                equipment_class=PoolEquipmentClass.LIGHT,
+                circuit=circuit,
+                lightthemes=_lightthemes,
+            )
+        )
+    for group in section(config, "lightGroups"):
+        _lightthemes = {}
+        for theme in await coordinator.api.get_lightthemes(group["id"]) or []:
+            if "val" in theme and DESC in theme:
+                _lightthemes[theme["val"]] = theme[DESC]
         new_devices.append(
             CircuitLight(
                 coordinator=coordinator,
@@ -99,13 +105,17 @@ class CircuitLight(PoolEquipmentEntity, LightEntity):
                 )
                 self._event = EVENT_LIGHTGROUP
                 self._command = API_LIGHTGROUP_SETSTATE
-        self._lightthemes = lightthemes
+        self._lightthemes = lightthemes or {}
         self._value = None
         self._available = True
+        self._is_dimmer = is_dimmer_circuit(circuit)
+        self._level = circuit.get("level")
         if "isOn" in circuit:
             self._value = circuit["isOn"]
         self._lighting_theme = None
-        self._attr_has_entity_name = False
+        # Device name is the circuit name. None avoids "Spa Light Spa Light".
+        self._attr_has_entity_name = True
+        self._attr_name = None
         if "lightingTheme" in circuit:
             self._lighting_theme = circuit["lightingTheme"]["val"]
 
@@ -119,6 +129,8 @@ class CircuitLight(PoolEquipmentEntity, LightEntity):
                 self._value = self.coordinator.data["isOn"]
             if "lightingTheme" in self.coordinator.data:
                 self._lighting_theme = self.coordinator.data["lightingTheme"]["val"]
+            if "level" in self.coordinator.data:
+                self._level = self.coordinator.data["level"]
 
             self.async_write_ha_state()
         elif self.coordinator.data["event"] == EVENT_AVAILABILITY:
@@ -146,6 +158,17 @@ class CircuitLight(PoolEquipmentEntity, LightEntity):
                 await self.coordinator.api.command(url=API_CIRCUIT_SETTHEME, data=data)
                 return
 
+        if self._is_dimmer and ATTR_BRIGHTNESS in kwargs:
+            # njsPC setDimmerLevel takes 0-100. Home Assistant brightness is 0-255.
+            await self.coordinator.api.command(
+                url=API_CIRCUIT_SET_DIMMER_LEVEL,
+                data={
+                    "id": self.equipment_id,
+                    "level": brightness_to_level(kwargs[ATTR_BRIGHTNESS]),
+                },
+            )
+            return
+
         data = {"id": self.equipment_id, "state": True}
         await self.coordinator.api.command(url=self._command, data=data)
 
@@ -161,10 +184,6 @@ class CircuitLight(PoolEquipmentEntity, LightEntity):
     @property
     def available(self) -> bool:
         return self._available
-
-    @property
-    def name(self) -> str:
-        return self.equipment_name
 
     @property
     def unique_id(self) -> str:
@@ -205,11 +224,22 @@ class CircuitLight(PoolEquipmentEntity, LightEntity):
         return LightEntityFeature(0)
 
     @property
+    def brightness(self) -> int | None:
+        """Brightness for dimmer circuits. Other lights are on/off."""
+        if not self._is_dimmer or self._level is None:
+            return None
+        return level_to_brightness(self._level)
+
+    @property
     def color_mode(self) -> ColorMode:
-        """Get color mode, always ONOFF for njs-PC."""
+        """Dimmer circuits report brightness. Other pool lights are on/off."""
+        if self._is_dimmer:
+            return ColorMode.BRIGHTNESS
         return ColorMode.ONOFF
 
     @property
     def supported_color_modes(self) -> set[ColorMode]:
-        """Color mode list, only ONOFF for njs-PC."""
+        """Color modes this light supports."""
+        if self._is_dimmer:
+            return {ColorMode.BRIGHTNESS}
         return {ColorMode.ONOFF}

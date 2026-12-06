@@ -53,7 +53,9 @@ class CircuitSwitch(PoolEquipmentEntity, SwitchEntity):
             case PoolEquipmentClass.LIGHT_GROUP:
                 self._event = EVENT_LIGHTGROUP
                 self._command = API_LIGHTGROUP_SETSTATE
-        self._attr_has_entity_name = False
+        # Device name is the circuit name. None keeps a single friendly name.
+        self._attr_has_entity_name = True
+        self._attr_name = None
         self._available = True
         self._value = False
         if "isOn" in circuit:
@@ -91,10 +93,6 @@ class CircuitSwitch(PoolEquipmentEntity, SwitchEntity):
     @property
     def available(self) -> bool:
         return self._available
-
-    @property
-    def name(self) -> str:
-        return self.equipment_name
 
     @property
     def unique_id(self) -> str:

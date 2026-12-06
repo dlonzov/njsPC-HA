@@ -11,6 +11,7 @@ from .const import (
     DOMAIN,
 )
 from .features import LightCommandButton
+from .util import section
 
 
 async def async_setup_entry(
@@ -23,12 +24,14 @@ async def async_setup_entry(
 
     config = coordinator.api.get_config()
     new_devices = []
-    for circuit in config["circuits"]:
+    for circuit in section(config, "circuits"):
         try:
             if circuit["type"]["isLight"]:
-                for command in await coordinator.api.get_lightcommands(
-                    identifier=circuit["id"]
-                ):
+                commands = (
+                    await coordinator.api.get_lightcommands(identifier=circuit["id"])
+                    or []
+                )
+                for command in commands:
                     new_devices.append(
                         LightCommandButton(
                             coordinator=coordinator,
@@ -40,8 +43,9 @@ async def async_setup_entry(
         except KeyError:
             pass
 
-    for group in config["lightGroups"]:
-        for command in await coordinator.api.get_lightcommands(identifier=group["id"]):
+    for group in section(config, "lightGroups"):
+        commands = await coordinator.api.get_lightcommands(identifier=group["id"]) or []
+        for command in commands:
             new_devices.append(
                 LightCommandButton(
                     coordinator=coordinator,
