@@ -1,8 +1,13 @@
 {
   "domain": "njspc_ha",
   "name": "njsPC-HA",
+  "categories": ["water"],
+  "codeowners": ["@dlonzov", "@Crewski"],
   "config_flow": true,
+  "dependencies": [],
   "documentation": "https://github.com/dlonzov/njsPC-HA",
+  "homekit": {},
+  "iot_class": "local_push",
   "issue_tracker": "https://github.com/dlonzov/njsPC-HA/issues",
   "requirements": ["python-socketio[asyncio_client]==5.13.0"],
   "ssdp": [
@@ -10,15 +15,10 @@
       "deviceType": "urn:schemas-tagyoureit-org:device:PoolController:1"
     }
   ],
+  "version": "0.5.0",
   "zeroconf": [
     {
       "type": "_poolcontroller._tcp.local."
     }
-  ],
-  "homekit": {},
-  "dependencies": [],
-  "codeowners": ["@dlonzov", "@Crewski"],
-  "iot_class": "local_push",
-  "categories": ["hub"],
-  "version": "0.5.0"
+  ]
 }
