@@ -2,7 +2,7 @@
 njsPC-HA is a custom integration for [Home Assistant](https://www.home-assistant.io/) to interact with [nodejs-PoolController](https://github.com/tagyoureit/nodejs-poolController).
 
 # Requirement
-Home Assistant 2026.11.0 or newer, with [nodejs-poolController](https://github.com/tagyoureit/nodejs-poolController) 10.x. The integration talks to the controller's local HTTP API and Socket.IO feed. Equipment is referred to by product name (IntelliCenter, EasyTouch, IntelliFlo, IntelliChlor, Aquarite). This repository does not ship manufacturer logos.
+Home Assistant 2026.11.0 or newer (declared in `hacs.json`; current hassfest does not accept a `homeassistant` key in `manifest.json`), with [nodejs-poolController](https://github.com/tagyoureit/nodejs-poolController) 10.x. The integration talks to the controller's local HTTP API and Socket.IO feed. Equipment is referred to by product name (IntelliCenter, EasyTouch, IntelliFlo, IntelliChlor, Aquarite). This repository does not ship manufacturer logos.
 
 # Installation
 

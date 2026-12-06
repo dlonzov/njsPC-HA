@@ -16,7 +16,7 @@ jobs:
       - name: Install test dependencies
         run: pip install -r requirements_test.txt
       - name: Run tests
-        run: pytest -q
+        run: python -m pytest -q
 
   hassfest:
     name: Hassfest
@@ -34,3 +34,7 @@ jobs:
         uses: hacs/action@main
         with:
           category: integration
+          # topics, license, and issues are repository settings. This token
+          # cannot enable issues, add topics, or attach a license. The
+          # integration files (manifest, hacs.json, brands) are still checked.
+          ignore: topics license issues
